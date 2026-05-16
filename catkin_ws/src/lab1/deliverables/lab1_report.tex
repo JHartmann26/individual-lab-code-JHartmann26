@@ -1,0 +1,254 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{caption}
+
+\captionsetup{font=small, labelfont=bf}
+\setlength{\parskip}{0.65em}
+\setlength{\parindent}{0pt}
+
+\title{ME571 I2RT Lab 1: ROS and TurtleBot3 Motion Control}
+\author{Joshua Hartmann}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Objective}
+
+The goal of this lab was to become familiar with ROS Noetic, Gazebo, TurtleBot3 simulation, ROS nodes, ROS topics, message types, and rosbag data collection. The main programming objective was to implement a ROS node that can command a TurtleBot3 Waffle Pi to drive straight, rotate, spin its wheels, stop, navigate to a pose, drive in a circle, drive in a square, and perform a short random dance sequence. After implementing the controller, I recorded odometry, IMU, and velocity command data and used the data to compare how the robot behaved during each motion.
+
+\section{System Setup and ROS Integration}
+
+The lab was completed in the provided ROS Noetic workspace using Gazebo simulation. The TurtleBot3 model was launched in Gazebo, and the custom Lab 1 node was run as a separate ROS node. The controller node publishes velocity commands to \texttt{/cmd\_vel} using \texttt{geometry\_msgs/Twist}. Gazebo subscribes to this topic and moves the simulated robot. Gazebo also publishes feedback topics such as \texttt{/odom} and \texttt{/imu}, which were recorded for analysis.
+
+The implemented controller subscribes to \texttt{/odom} and stores the robot's current x-position, y-position, and yaw angle. Since odometry orientation is stored as a quaternion, the node converts the quaternion into Euler yaw using \texttt{tf.transformations.euler\_from\_quaternion}. This yaw value is then used for rotation and navigation commands.
+
+The main ROS topics used in this lab were:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lll}
+\toprule
+Topic & Message Type & Purpose \\
+\midrule
+\texttt{/cmd\_vel} & \texttt{geometry\_msgs/Twist} & Commands robot linear and angular velocity \\
+\texttt{/odom} & \texttt{nav\_msgs/Odometry} & Provides estimated robot position and orientation \\
+\texttt{/imu} & \texttt{sensor\_msgs/Imu} & Provides acceleration and angular velocity data \\
+\texttt{/lab1/command} & \texttt{std\_msgs/String} & Sends simple text commands to the controller \\
+\texttt{/lab1/pose} & \texttt{geometry\_msgs/Pose} & Sends a pose goal from the command line \\
+\texttt{/move\_base\_simple/goal} & \texttt{geometry\_msgs/PoseStamped} & Allows pose goals from RViz \\
+\bottomrule
+\end{tabular}
+\caption{Important ROS topics used during the lab.}
+\end{table}
+
+\section{Implemented Functions}
+
+The function \texttt{drive\_straight(distance)} moves the robot forward or backward by publishing a linear x velocity. The function records the starting odometry position and keeps moving until the distance from the starting point reaches the requested value. This is a simple feedback approach because the robot does not only move for a fixed time; it checks odometry while moving.
+
+The function \texttt{rotate(angle)} turns the robot in place by publishing angular z velocity. It uses the robot's yaw from odometry to estimate how much the robot has turned. The function stops when the target angle is reached within a small tolerance.
+
+The function \texttt{spin\_wheels()} converts left and right wheel speeds into a body linear velocity and angular velocity. For a differential drive robot, equal and opposite wheel speeds cause the robot to spin in place.
+
+The function \texttt{stop()} publishes a zero \texttt{Twist} message. This is important because if a robot keeps receiving an old nonzero velocity command, it may continue moving even after the intended motion is finished.
+
+The function \texttt{nav\_to\_pose(pose)} uses a turn-drive-turn strategy. First, the robot rotates toward the target x-y position. Next, it drives straight toward that point. Finally, it rotates to match the target orientation. This is not a full path planner, but it is enough for the open Gazebo world used in this lab.
+
+The function \texttt{drive\_circle(radius)} commands a constant linear velocity and angular velocity. The angular velocity is computed as:
+
+\begin{equation}
+\omega = \frac{v}{r}
+\end{equation}
+
+where $v$ is the linear velocity and $r$ is the requested radius. For the circle trial, the requested radius was 0.5 m.
+
+Extra helper behaviors were also added for the lab demonstration. The square command combines four straight segments with four 90 degree turns. The random dance combines straight driving, backward motion, rotations, and circular motion so that the recorded data includes several different types of robot movement.
+
+\section{Node and Topic Graph}
+
+A node/topic graph was captured using \texttt{rqt\_graph} while Gazebo and the Lab 1 node were running. The main relationship shown by the graph is that \texttt{/my\_turtlebot} publishes \texttt{/cmd\_vel}, Gazebo subscribes to \texttt{/cmd\_vel}, and Gazebo publishes feedback topics such as \texttt{/odom} and \texttt{/imu}. The controller uses \texttt{/odom} as feedback for distance and angle control.
+
+% If your screenshot is named differently, update this filename.
+% Place the rqt_graph screenshot in deliverables/ as rqt_graph.png.
+\begin{figure}[H]
+\centering
+\IfFileExists{rqt_graph.png}{\includegraphics[width=0.95\textwidth]{rqt_graph.png}}{\fbox{\parbox{0.85\textwidth}{\centering Insert rqt\_graph screenshot here. Save it as \texttt{rqt\_graph.png} in the deliverables folder.}}}
+\caption{ROS node and topic graph for the TurtleBot3 Gazebo simulation and Lab 1 controller.}
+\end{figure}
+
+\section{Data Collection}
+
+For each trial, I recorded \texttt{/imu}, \texttt{/odom}, and \texttt{/cmd\_vel} using \texttt{rosbag}. These topics were chosen because they describe what the robot was commanded to do and how the robot actually moved in simulation. The velocity command shows the desired linear and angular motion, odometry shows the estimated position and yaw of the robot, and IMU data shows angular velocity and acceleration.
+
+The four recorded trials were:
+
+\begin{itemize}
+    \item Circle with radius 0.5 m
+    \item Square with side length 0.5 m
+    \item Navigation to a pose goal
+    \item Random dance sequence
+\end{itemize}
+
+\section{Results: Circle Motion}
+
+Figure~\ref{fig:circle-results} shows the circle trial. The odometry path forms a clear loop, which matches the expected result for a constant forward velocity and constant angular velocity. The commanded velocity plot is also mostly constant during the motion, which is what should happen for circular driving. The IMU plot shows the robot maintaining a mostly steady angular velocity about the z-axis.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/circle_odom_path.png}
+\caption{Odometry path}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/circle_odom_time.png}
+\caption{Odometry vs. time}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/circle_cmd_vel.png}
+\caption{Commanded velocity}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/circle_imu.png}
+\caption{IMU data}
+\end{subfigure}
+\caption{Circle trial results.}
+\label{fig:circle-results}
+\end{figure}
+
+For this trial, the odometry data is the easiest way to see the overall path, while the IMU data is more useful for confirming that the robot was continuously rotating. A small amount of drift or non-perfect closure is expected because the robot is controlled with simple velocity commands and odometry feedback.
+
+\section{Results: Square Motion}
+
+Figure~\ref{fig:square-results} shows the square trial. The odometry path shows four straight segments and four turns. The square is not mathematically perfect, but the shape is clearly visible and the side lengths are close to the expected 0.5 m. The imperfect corners show that the robot slightly overshoots during turns, which is reasonable for this simple controller.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/square_odom_path.png}
+\caption{Odometry path}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/square_odom_time.png}
+\caption{Odometry vs. time}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/square_cmd_vel.png}
+\caption{Commanded velocity}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/square_imu.png}
+\caption{IMU data}
+\end{subfigure}
+\caption{Square trial results.}
+\label{fig:square-results}
+\end{figure}
+
+The square trial makes the difference between translation and rotation easy to see. During each straight side, position changes while yaw is mostly constant. During each turn, yaw changes while x and y change very little. The IMU z-axis angular velocity also spikes during the turns and is smaller during the straight segments.
+
+\section{Results: Navigation to Pose}
+
+Figure~\ref{fig:nav-results} shows the navigation-to-pose trial. The robot moves from its starting pose toward the commanded position. The simple controller first turns toward the goal, drives forward, and then turns to the requested final orientation. Because the environment is empty, this basic strategy is enough for the lab demonstration.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/nav_goal_odom_path.png}
+\caption{Odometry path}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/nav_goal_odom_time.png}
+\caption{Odometry vs. time}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/nav_goal_cmd_vel.png}
+\caption{Commanded velocity}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/nav_goal_imu.png}
+\caption{IMU data}
+\end{subfigure}
+\caption{Navigation-to-pose trial results.}
+\label{fig:nav-results}
+\end{figure}
+
+The commanded velocity plot is useful here because it separates the behavior into phases: turning, driving straight, and final turning. The odometry path mainly shows the straight-line travel toward the target position. The IMU plot shows the rotational parts of the maneuver through angular velocity changes.
+
+\section{Results: Random Dance}
+
+Figure~\ref{fig:dance-results} shows the random dance trial. Unlike the circle and square trials, this motion intentionally combines several types of movement. The path therefore has straight segments, rotations, and a circular portion. This trial was useful because it produced a richer data set where the robot changes between different motion modes.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/dance_odom_path.png}
+\caption{Odometry path}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/dance_odom_time.png}
+\caption{Odometry vs. time}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/dance_cmd_vel.png}
+\caption{Commanded velocity}
+\end{subfigure}
+\begin{subfigure}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{plots/dance_imu.png}
+\caption{IMU data}
+\end{subfigure}
+\caption{Random dance trial results.}
+\label{fig:dance-results}
+\end{figure}
+
+In this trial, the velocity commands change more often than in the other trials. The IMU data also varies more because the robot repeatedly switches between straight motion and rotation. This is a good example of how sensor data becomes more complicated when the robot is not performing one simple repeated behavior.
+
+\section{Comparison of Trials}
+
+The circle trial had the smoothest path because it used constant linear and angular velocity. The square trial had clear sections: straight motion followed by turns. The navigation trial was more goal-based because the robot's movement depended on the target pose instead of a fixed shape. The random dance was the most varied because it combined several different commands.
+
+Across all trials, the odometry plots were best for understanding the robot's overall path. The velocity plots were best for understanding what the controller commanded. The IMU plots were especially useful for identifying rotation, because angular velocity about the z-axis changed whenever the robot turned.
+
+One observation is that the simulated robot does not always produce a perfect geometric path. For example, the square corners are not perfectly sharp, and the navigation endpoint can have small error. This happens because the controller is simple and uses velocity commands with odometry feedback instead of a more advanced closed-loop trajectory controller. Even in simulation, there can be small delays, discretization effects, and overshoot.
+
+\section{Discussion: IMU and Odometry}
+
+Odometry and IMU measurements describe different parts of the robot's motion. Odometry estimates the robot's pose over time, including x-position, y-position, and orientation. It is useful for answering the question, ``Where does the robot think it is?'' The IMU measures acceleration and angular velocity. It is useful for answering the question, ``How is the robot moving right now?''
+
+During straight motion, odometry position changes while yaw stays nearly constant. The IMU z-axis angular velocity should be close to zero because the robot is not intentionally rotating. During rotation, odometry yaw changes while x and y remain almost constant. The IMU z-axis angular velocity becomes larger during these turns. During circular motion, both position and yaw change at the same time, and the IMU z-axis angular velocity stays more consistent.
+
+In real mobile robots, odometry and IMU data are often combined for localization. Odometry can drift because it is based on integrated motion over time. IMU data can also drift or be noisy, but it provides fast information about acceleration and rotation. Combining them can give a better estimate than either sensor alone. This lab showed the basic idea behind that: odometry makes the path visible, while IMU data helps explain the robot's rotational and acceleration behavior.
+
+\section{Video Demonstration}
+
+A video demonstration was recorded showing the TurtleBot3 completing the required tasks in Gazebo: circle, square, navigation to pose, and random dance. The video file should be submitted with this report or placed in the deliverables folder.
+
+% Update this line with your actual video filename if needed.
+Video file: \texttt{deliverables/videos/lab1\_turtlebot\_demo.mp4}
+
+\section{Conclusion}
+
+This lab demonstrated the basic ROS workflow for controlling a TurtleBot3 in Gazebo. I implemented a ROS node that publishes velocity commands, subscribes to odometry, and uses feedback to complete several motion tasks. The recorded rosbag data confirmed that the robot completed the requested behaviors. The plots showed that odometry is useful for visualizing position and orientation, while IMU data is useful for analyzing acceleration and rotational motion. Overall, the lab connected ROS nodes, topics, Gazebo simulation, robot motion control, rosbag recording, and data analysis into one workflow.
+
+\end{document}
