@@ -1,0 +1,13 @@
+<launch>
+  <arg name="linear_speed" default="0.15" />
+  <arg name="angular_speed" default="0.5" />
+  <arg name="wheel_base" default="0.287" />
+  <arg name="control_rate" default="20" />
+
+  <node pkg="lab1" type="my_turtlebot.py" name="my_turtlebot" output="screen">
+    <param name="linear_speed" value="$(arg linear_speed)" />
+    <param name="angular_speed" value="$(arg angular_speed)" />
+    <param name="wheel_base" value="$(arg wheel_base)" />
+    <param name="control_rate" value="$(arg control_rate)" />
+  </node>
+</launch>
